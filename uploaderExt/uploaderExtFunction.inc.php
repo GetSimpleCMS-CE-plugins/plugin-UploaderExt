@@ -1,75 +1,175 @@
 <?php
 $path = (isset($_GET['path'])) ? $_GET['path'] : "";
 
-global $SITEURL;; ?>
+global $SITEURL;
+
+// Image processing function
+function processImage($source, $targetFile, $options = []) {
+	$compressUser = $options['compressUser'] ?? null;
+	$convertToWebp = $options['webp'] ?? false;
+	$originalFile = $targetFile;
+	
+	$imageType = exif_imagetype($originalFile);
+	
+	// Only proceed if it's a supported image type
+	if (!in_array($imageType, [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF])) {
+		return false;
+	}
+	
+	// Create image from source based on type
+	switch($imageType) {
+		case IMAGETYPE_JPEG:
+			$image = imagecreatefromjpeg($originalFile);
+			break;
+		case IMAGETYPE_PNG:
+			$image = imagecreatefrompng($originalFile);
+			imagealphablending($image, false);
+			imagesavealpha($image, true);
+			break;
+		case IMAGETYPE_GIF:
+			$image = imagecreatefromgif($originalFile);
+			break;
+		default:
+			return false;
+	}
+	
+	if (!$image) return false;
+	
+	$originalDimensions = getimagesize($originalFile);
+	$width = $originalDimensions[0];
+	$height = $originalDimensions[1];
+	
+	// RESIZE ONLY IF IMAGE IS BIGGER THAN SPECIFIED WIDTH
+	if ($compressUser && $width > $compressUser) {
+		$aspect = $width / $compressUser;
+		$new_width = $compressUser;
+		$new_height = $height / $aspect;
+		
+		$resizedImage = imagecreatetruecolor($new_width, $new_height);
+		
+		// Preserve transparency for PNG and GIF
+		if ($imageType == IMAGETYPE_PNG || $imageType == IMAGETYPE_GIF) {
+			imagealphablending($resizedImage, false);
+			imagesavealpha($resizedImage, true);
+			$transparent = imagecolorallocatealpha($resizedImage, 255, 255, 255, 127);
+			imagefilledrectangle($resizedImage, 0, 0, $new_width, $new_height, $transparent);
+		}
+		
+		imagecopyresampled($resizedImage, $image, 0, 0, 0, 0, $new_width, $new_height, $width, $height);
+		imagedestroy($image);
+		$image = $resizedImage;
+	}
+	
+	// Output image
+	$outputFile = $convertToWebp ? $options['webpPath'] : $targetFile;
+	
+	if ($convertToWebp) {
+		imagepalettetotruecolor($image);
+		imagealphablending($image, true);
+		imagesavealpha($image, true);
+		$success = imagewebp($image, $outputFile, 80);
+		if ($success && $originalFile != $outputFile) {
+			unlink($originalFile);
+		}
+	} else {
+		switch($imageType) {
+			case IMAGETYPE_JPEG:
+				$success = imagejpeg($image, $outputFile);
+				break;
+			case IMAGETYPE_PNG:
+				$success = imagepng($image, $outputFile);
+				break;
+			case IMAGETYPE_GIF:
+				$success = imagegif($image, $outputFile);
+				break;
+		}
+	}
+	
+	imagedestroy($image);
+	return $success;
+}
+
+// Error handling function
+function handleUploadError($message, $isError = true) {
+	global $SITEURL;
+	
+	$icon = $isError ? 'error.svg' : 'success.svg';
+	$class = $isError ? 'error-glass' : 'success-glass';
+	
+	echo '<div class="'.$class.'" style="display:flex; align-items:center; justify-content:center; position:fixed; top:0; left:0; width:100%; height:100vh; background-color:rgba(0,0,0,0.9); z-index:2;">
+			<div style="text-align:center">
+				<img src="' . $SITEURL . '/plugins/uploaderExt/img/'.$icon.'" style="width:16px; vertical-align:middle;"> 
+				<h3 style="color:#fff; text-align:center; text-shadow:unset;">' . $message . '</h3>
+			</div>
+		  </div>';
+	
+	if ($isError) {
+		echo "<meta http-equiv='refresh' content='3'>";
+		die();
+	}
+}
+?>
 
 <script>
 	if (document.querySelector(".uploadform")) {
 		document.querySelector(".uploadform").outerHTML = `
-<div style="background:#182227; padding:10px; border-radius:5px; color:#fff;">
-	<h3 style="color:#fff; text-shadow:0 0 0;"><?php echo i18n_r('FILE_UPLOAD'); ?></h3>
+	<div style="background:#182227; padding:10px; border-radius:5px; color:#fff;">
+		<h3 style="color:#fff; text-shadow:0 0 0;"><?php echo i18n_r('FILE_UPLOAD'); ?></h3>
 
-	<form action="upload.php?path=<?php echo $path; ?>" method="POST" enctype="multipart/form-data">
-	<div style="background:rgba(0,0,0,0.4); padding:10px; box-sizing:border-box; border:solid 1px #ddd; border-radius:5px;">
-		<input type="file" name="filer[]" multiple style="width:100%; text-overflow:ellipsis;"> 
-	</div>
+		<form action="upload.php?path=<?php echo $path; ?>" method="POST" enctype="multipart/form-data">
+			<div style="background:rgba(0,0,0,0.4); padding:10px; box-sizing:border-box; border:solid 1px #ddd; border-radius:5px;">
+				<input type="file" name="filer[]" multiple style="width:100%; text-overflow:ellipsis;"> 
+			</div>
 
-<?php if (@$jsonSettings[0]['resolutionOn'] !== 'true' && @$jsonSettings[0]['webp'] !== 'true') : ?>
+		<?php if (@$jsonSettings[0]['resolutionOn'] !== 'true' && @$jsonSettings[0]['webp'] !== 'true') : ?>
 
-    <div class="compress" style="background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
-   
-		<label for="compress" style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;"><?php echo i18n_r('uploaderExt/LANG_Resize_Image'); ?></label>
-		<input type="checkbox" name="compress">
+			<div class="compress" style="background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
+		   
+				<label for="compress" style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;"><?php echo i18n_r('uploaderExt/LANG_Resize_Image'); ?></label>
+				<input type="checkbox" name="compress">
+				
+				<input type="text" placeholder="<?php echo i18n_r('uploaderExt/LANG_Width_In_Pixels'); ?>" style="width:100%; display:block; margin:10px 0; padding:5px; box-sizing:border-box;" name="compressvalue">
+
+			</div>
+
+			<div class="webp" style="background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
+
+				<label>
+					<input type="checkbox" name="webp" value="yes"> <span style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;">Webp Convert?</span>
+				</label>
+
+			</div>
+
+		<?php else : ?>
+
+		<?php if (@$jsonSettings[0]['resolutionOn'] == 'true') : ?>
 		
-		<input type="text" placeholder="<?php echo i18n_r('uploaderExt/LANG_Width_In_Pixels'); ?>" style="width:100%; display:block; margin:10px 0; padding:5px; box-sizing:border-box;" name="compressvalue">
+			<div class="compress" style="display:none; background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px; ">
+		   
+				<label for="compress" style="color:#fff; margin-bottom:10px; margin-top:5px; sfont-size:11px;"><?php echo i18n_r('uploaderExt/LANG_Resize_Image'); ?> </label>
+				<input type="checkbox" name="compress" checked>
+				
+				<input type="text" placeholder="<?php echo i18n_r('uploaderExt/LANG_Width_In_Pixels'); ?>" style="width:100%; display:block; margin:10px 0; padding:5px; box-sizing:border-box;" value="<?php echo @$jsonSettings[0]['resolutionWidth']; ?>" name="compressvalue">
 
+			 </div>
 
-    </div>
-
-	<div class="webp" style="background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
-
-	
-	<label>
-		<input type="checkbox" name="webp" value="yes"> <span style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;">Webp Convert?</span>
-		</label>
-
-	</div>
-
-
-
-<?php else : ?>
-
-	
-	<?php if (@$jsonSettings[0]['resolutionOn'] == 'true') : ?>
-    <div class="compress" style="display:none; background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px; ">
-   
-		 
-			<label for="compress" style="color:#fff; margin-bottom:10px; margin-top:5px; sfont-size:11px;"><?php echo i18n_r('uploaderExt/LANG_Resize_Image'); ?> </label>
-		<input type="checkbox" name="compress" checked>
-		
-		<input type="text" placeholder="<?php echo i18n_r('uploaderExt/LANG_Width_In_Pixels'); ?>" style="width:100%; display:block; margin:10px 0; padding:5px; box-sizing:border-box;" value="<?php echo @$jsonSettings[0]['resolutionWidth']; ?>" name="compressvalue">
-
-	 </div>
-
-	 <?php endif; ?>
-
-		<?php if (@$jsonSettings[0]['webp'] == 'true') : ?>
-		<div class="webp" style="display:none; background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
-		<label>
-		<input type="checkbox" checked name="webp" value="yes"> <span style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;">Webp Convert?</span>
-		</label>
-		</div>
 		<?php endif; ?>
 
- 
+		<?php if (@$jsonSettings[0]['webp'] == 'true') : ?>
+			<div class="webp" style="display:none; background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
+				<label>
+					<input type="checkbox" checked name="webp" value="yes"> <span style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;">Webp Convert?</span>
+				</label>
+			</div>
+		<?php endif; ?>
 
-<?php endif; ?>
+		<?php endif; ?>
 
- 
-     <input type="submit" style="width:100%; height:40px; border:none;color:#fff;border-radius:5px; border:none; background:#CF3805; margin-top:10px;" value="<?php i18n('UPLOAD'); ?>" name="fileUploader"></form></div>`;
+			<input type="submit" style="width:100%; height:40px; border:none;color:#fff;border-radius:5px; border:none; background:#CF3805; margin-top:10px;" value="<?php i18n('UPLOAD'); ?>" name="fileUploader">
+		</form>
+	</div>`;
 	}
 </script>
-
 
 <?php
 
@@ -77,6 +177,12 @@ $ds   = DIRECTORY_SEPARATOR;
 $path = (isset($_GET['path'])) ? $_GET['path'] : "";
 
 $storeFolder = '../data/uploads/' . $path;
+
+// Plugin configuration
+$pluginConfig = [
+	'max_file_size' => 10 * 1024 * 1024, // 10MB
+	'upload_path' => '../data/uploads/'
+];
 
 if (isset($_POST['fileUploader'])) {
 
@@ -152,11 +258,12 @@ if (isset($_POST['fileUploader'])) {
 			#check file support
 
 			if (!in_array($filetype, array_keys($allowedTypes))) {
-				echo '<div class="success-glass" style="display:flex; align-items:center; justify-content:center; position:fixed; top:0; left:0; width:100%; height:100vh; background-color:rgba(0,0,0,0.9); z-index:2;"><div style="text-align:center"><img src="' . $SITEURL . '/plugins/uploaderExt/img/error.svg" style="width:16px; vertical-align:middle;"> <h3 style="color:#fff; text-align:center; text-shadow:unset;">' . i18n_r('uploaderExt/LANG_Unsupported_File') . '</h3></div></div>';
+				handleUploadError(i18n_r('uploaderExt/LANG_Unsupported_File'));
+			}
 
-				echo ("<meta http-equiv='refresh' content='3'>");
-
-				die();
+			# Check file size
+			if ($_FILES['filer']['size'][$count] > $pluginConfig['max_file_size']) {
+				handleUploadError('File size too large. Maximum allowed: 10MB');
 			}
 
 			## $targetPath = dirname( __FILE__ ) . $ds. $storeFolder . $ds; 
@@ -189,129 +296,28 @@ if (isset($_POST['fileUploader'])) {
 			#upload files
 			move_uploaded_file($tempFile, $targetFile);
 
-			#if compress used
-			if (isset($_POST['compress']) && isset($_POST['webp']) == false) {
-				$compressUser = $_POST['compressvalue'];
-				$original = $targetFile;
-				$original_dimensions = getimagesize($original);
-				$width = $original_dimensions[0];
-				$height = $original_dimensions[1];
-				$aspect = $width / $compressUser;
-				$new_width = $compressUser;
-				$new_height = $height / $aspect;
-				$small = imagecreatetruecolor($new_width, $new_height);
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_JPEG) {
-					$source = imagecreatefromjpeg($original);
-					imagecopyresampled($small, $source, 0, 0, 0, 0, $new_width, $new_height, $width, $height);
-					imagejpeg($small, $targetFile);
-				};
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_PNG) {
-					imagealphablending($small, false);
-					imagesavealpha($small, true);
-					$transparent = imagecolorallocatealpha($small, 255, 255, 255, 127);
-					imagefilledrectangle($small, 0, 0, $new_width, $new_height, $transparent);
-					$src_w = imagesx($small);
-					$src_h = imagesy($small);
-
-					$source = imagecreatefrompng($original);
-					imagecopyresampled($small, $source, 0, 0, 0, 0, $new_width, $new_height, $width, $height);
-					imagepng($small, $targetFile);
-				};
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_GIF) {
-					$source = imagecreatefromgif($original);
-					imagecopyresampled($small, $source, 0, 0, 0, 0, $new_width, $new_height, $width, $height);
-					imagegif($small, $targetFile);
-				};
-			};
-
-
-			if (isset($_POST['compress']) && isset($_POST['webp'])) {
-				$compressUser = $_POST['compressvalue'];
-				$original = $targetFile;
-				$original_dimensions = getimagesize($original);
-				$width = $original_dimensions[0];
-				$height = $original_dimensions[1];
-				$aspect = $width / $compressUser;
-				$new_width = $compressUser;
-				$new_height = $height / $aspect;
-				$small = imagecreatetruecolor($new_width, $new_height);
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_JPEG) {
-					$source = imagecreatefromjpeg($original);
-					imagecopyresampled($small, $source, 0, 0, 0, 0, $new_width, $new_height, $width, $height);
-					imagewebp($small, $targetFileP);
-					unlink($original);
-				};
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_PNG) {
-					imagealphablending($small, false);
-					imagesavealpha($small, true);
-					$transparent = imagecolorallocatealpha($small, 255, 255, 255, 127);
-					imagefilledrectangle($small, 0, 0, $new_width, $new_height, $transparent);
-					$src_w = imagesx($small);
-					$src_h = imagesy($small);
-					$source = imagecreatefrompng($original);
-					imagecopyresampled($small, $source, 0, 0, 0, 0, $new_width, $new_height, $width, $height);
-					imagewebp($small, $targetFileP);
-					unlink($original);
-				};
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_GIF) {
-					$source = imagecreatefromgif($original);
-					imagecopyresampled($small, $source, 0, 0, 0, 0, $new_width, $new_height, $width, $height);
-					imagewebp($small, $targetFileP);
-					unlink($original);
-				};
-			};
-
-
-
-
-			if (isset($_POST['webp']) && isset($_POST['compress']) == false) {
-
-
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_JPEG) {
-					$source = imagecreatefromjpeg($targetFile);
-					imagepalettetotruecolor($source);
-					imagealphablending($source, true);
-					imagesavealpha($source, true);
-					imagewebp($source, $targetFileP, 80);
-					imagedestroy($source);
-					unlink($targetFile);
-				};
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_PNG) {
-					$source = imagecreatefrompng($targetFile);
-					imagepalettetotruecolor($source);
-					imagealphablending($source, true);
-					imagesavealpha($source, true);
-					imagewebp($source, $targetFileP, 80);
-					imagedestroy($source);
-					unlink($targetFile);
-				};
-
-				if (exif_imagetype($targetFile) == IMAGETYPE_GIF) {
-					$source = imagecreatefromgif($targetFile);
-					imagepalettetotruecolor($source);
-					imagealphablending($source, true);
-					imagesavealpha($source, true);
-					imagewebp($source, $targetFileP, 80);
-					imagedestroy($source);
-					unlink($targetFile);
-				};
+			# Process image if compression or webp conversion is requested
+			if (isset($_POST['compress']) || isset($_POST['webp'])) {
+				$compressUser = $_POST['compressvalue'] ?? null;
+				$convertToWebp = isset($_POST['webp']);
+				
+				$options = [
+					'compressUser' => $compressUser,
+					'webp' => $convertToWebp,
+					'webpPath' => $targetFileP
+				];
+				
+				processImage($targetFile, $targetFile, $options);
 			}
-
-
 
 			$count = $count + 1;
 		};
 	};
 
-	echo '<div class="updated" style="display: block !important; grid-column:1/3"><p><img src="' . $SITEURL . '/plugins/uploaderExt/img/success.svg" style="width:16px; vertical-align:middle;"> ' . i18n_r('FILE_SUCCESS_MSG') . '</p></div>';
+	echo '
+	<div class="updated" style="display: block !important; grid-column:1/3">
+		<p><img src="' . $SITEURL . '/plugins/uploaderExt/img/success.svg" style="width:16px; vertical-align:middle;"> ' . i18n_r('FILE_SUCCESS_MSG') . '</p>
+	</div>';
 
 	echo '<script>document.querySelector(".bodycontent").prepend(document.querySelector(".updated"))</script>';
 
