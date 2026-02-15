@@ -9,7 +9,25 @@ function processImage($source, $targetFile, $options = []) {
 	$convertToWebp = $options['webp'] ?? false;
 	$originalFile = $targetFile;
 	
-	$imageType = exif_imagetype($originalFile);
+	// Memory limit check - prevent processing very large images
+	$imageInfo = @getimagesize($originalFile);
+	if ($imageInfo === false) {
+		return false;
+	}
+	
+	$imageType = $imageInfo[2];
+	$width = $imageInfo[0];
+	$height = $imageInfo[1];
+	
+	// Calculate memory needed (rough estimate)
+	$memoryNeeded = ($width * $height * 4 * 1.8) / 1024 / 1024; // MB
+	$memoryLimit = ini_get('memory_limit');
+	$memoryLimit = ($memoryLimit == -1) ? 999999 : (int)$memoryLimit;
+	
+	if ($memoryNeeded > ($memoryLimit * 0.6)) {
+		error_log("Image too large to process: {$width}x{$height}, needs {$memoryNeeded}MB");
+		return false;
+	}
 	
 	// Only proceed if it's a supported image type
 	if (!in_array($imageType, [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF])) {
@@ -19,15 +37,17 @@ function processImage($source, $targetFile, $options = []) {
 	// Create image from source based on type
 	switch($imageType) {
 		case IMAGETYPE_JPEG:
-			$image = imagecreatefromjpeg($originalFile);
+			$image = @imagecreatefromjpeg($originalFile);
 			break;
 		case IMAGETYPE_PNG:
-			$image = imagecreatefrompng($originalFile);
-			imagealphablending($image, false);
-			imagesavealpha($image, true);
+			$image = @imagecreatefrompng($originalFile);
+			if ($image) {
+				imagealphablending($image, false);
+				imagesavealpha($image, true);
+			}
 			break;
 		case IMAGETYPE_GIF:
-			$image = imagecreatefromgif($originalFile);
+			$image = @imagecreatefromgif($originalFile);
 			break;
 		default:
 			return false;
@@ -35,17 +55,18 @@ function processImage($source, $targetFile, $options = []) {
 	
 	if (!$image) return false;
 	
-	$originalDimensions = getimagesize($originalFile);
-	$width = $originalDimensions[0];
-	$height = $originalDimensions[1];
-	
 	// RESIZE ONLY IF IMAGE IS BIGGER THAN SPECIFIED WIDTH
 	if ($compressUser && $width > $compressUser) {
 		$aspect = $width / $compressUser;
 		$new_width = $compressUser;
-		$new_height = $height / $aspect;
+		$new_height = (int)($height / $aspect);
 		
 		$resizedImage = imagecreatetruecolor($new_width, $new_height);
+		
+		if (!$resizedImage) {
+			imagedestroy($image);
+			return false;
+		}
 		
 		// Preserve transparency for PNG and GIF
 		if ($imageType == IMAGETYPE_PNG || $imageType == IMAGETYPE_GIF) {
@@ -69,15 +90,15 @@ function processImage($source, $targetFile, $options = []) {
 		imagesavealpha($image, true);
 		$success = imagewebp($image, $outputFile, 80);
 		if ($success && $originalFile != $outputFile) {
-			unlink($originalFile);
+			@unlink($originalFile);
 		}
 	} else {
 		switch($imageType) {
 			case IMAGETYPE_JPEG:
-				$success = imagejpeg($image, $outputFile);
+				$success = imagejpeg($image, $outputFile, 85);
 				break;
 			case IMAGETYPE_PNG:
-				$success = imagepng($image, $outputFile);
+				$success = imagepng($image, $outputFile, 6);
 				break;
 			case IMAGETYPE_GIF:
 				$success = imagegif($image, $outputFile);
@@ -98,8 +119,8 @@ function handleUploadError($message, $isError = true) {
 	
 	echo '<div class="'.$class.'" style="display:flex; align-items:center; justify-content:center; position:fixed; top:0; left:0; width:100%; height:100vh; background-color:rgba(0,0,0,0.9); z-index:2;">
 			<div style="text-align:center">
-				<img src="' . $SITEURL . '/plugins/uploaderExt/img/'.$icon.'" style="width:16px; vertical-align:middle;"> 
-				<h3 style="color:#fff; text-align:center; text-shadow:unset;">' . $message . '</h3>
+				<img src="' . htmlspecialchars($SITEURL, ENT_QUOTES, 'UTF-8') . '/plugins/uploaderExt/img/'.$icon.'" style="width:16px; vertical-align:middle;"> 
+				<h3 style="color:#fff; text-align:center; text-shadow:unset;">' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</h3>
 			</div>
 		  </div>';
 	
@@ -116,26 +137,26 @@ function handleUploadError($message, $isError = true) {
 	<div style="background:#182227; padding:10px; border-radius:5px; color:#fff;">
 		<h3 style="color:#fff; text-shadow:0 0 0;"><?php echo i18n_r('FILE_UPLOAD'); ?></h3>
 
-		<form action="upload.php?path=<?php echo $path; ?>" method="POST" enctype="multipart/form-data">
+		<form action="upload.php?path=<?php echo htmlspecialchars($path, ENT_QUOTES, 'UTF-8'); ?>" method="POST" enctype="multipart/form-data">
 			<div style="background:rgba(0,0,0,0.4); padding:10px; box-sizing:border-box; border:solid 1px #ddd; border-radius:5px;">
-				<input type="file" name="filer[]" multiple style="width:100%; text-overflow:ellipsis;"> 
+				<input type="file" name="filer[]" multiple style="width:100%; text-overflow:ellipsis; cursor: pointer;"> 
 			</div>
 
 		<?php if (@$jsonSettings[0]['resolutionOn'] !== 'true' && @$jsonSettings[0]['webp'] !== 'true') : ?>
 
 			<div class="compress" style="background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
 		   
-				<label for="compress" style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;"><?php echo i18n_r('uploaderExt/LANG_Resize_Image'); ?></label>
-				<input type="checkbox" name="compress">
+				<label for="compress" style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px; "><?php echo i18n_r('uploaderExt/LANG_Resize_Image'); ?></label>
+				<input type="checkbox" name="compress" style="cursor: pointer;">
 				
-				<input type="text" placeholder="<?php echo i18n_r('uploaderExt/LANG_Width_In_Pixels'); ?>" style="width:100%; display:block; margin:10px 0; padding:5px; box-sizing:border-box;" name="compressvalue">
+				<input type="text" placeholder="<?php echo i18n_r('uploaderExt/LANG_Width_In_Pixels'); ?>" style="width:100%; display:block; margin:10px 0; padding:5px; box-sizing:border-box; cursor: pointer;" name="compressvalue">
 
 			</div>
 
 			<div class="webp" style="background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
 
 				<label>
-					<input type="checkbox" name="webp" value="yes"> <span style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;">Webp Convert?</span>
+					<input type="checkbox" name="webp" value="yes" style="cursor: pointer;"> <span style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;">Webp Convert?</span>
 				</label>
 
 			</div>
@@ -147,9 +168,9 @@ function handleUploadError($message, $isError = true) {
 			<div class="compress" style="display:none; background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px; ">
 		   
 				<label for="compress" style="color:#fff; margin-bottom:10px; margin-top:5px; sfont-size:11px;"><?php echo i18n_r('uploaderExt/LANG_Resize_Image'); ?> </label>
-				<input type="checkbox" name="compress" checked>
+				<input type="checkbox" name="compress" style="cursor: pointer;" checked>
 				
-				<input type="text" placeholder="<?php echo i18n_r('uploaderExt/LANG_Width_In_Pixels'); ?>" style="width:100%; display:block; margin:10px 0; padding:5px; box-sizing:border-box;" value="<?php echo @$jsonSettings[0]['resolutionWidth']; ?>" name="compressvalue">
+				<input type="text" placeholder="<?php echo i18n_r('uploaderExt/LANG_Width_In_Pixels'); ?>" style="width:100%; display:block; margin:10px 0; padding:5px; box-sizing:border-box;" value="<?php echo htmlspecialchars(@$jsonSettings[0]['resolutionWidth'], ENT_QUOTES, 'UTF-8'); ?>" name="compressvalue">
 
 			 </div>
 
@@ -158,14 +179,14 @@ function handleUploadError($message, $isError = true) {
 		<?php if (@$jsonSettings[0]['webp'] == 'true') : ?>
 			<div class="webp" style="display:none; background: rgba(0,0,0,0.4); width:100%; padding:10px; border:solid 1px #fff; margin:10px 0; color:#fff; box-sizing:border-box; border-radius:5px;">
 				<label>
-					<input type="checkbox" checked name="webp" value="yes"> <span style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px;">Webp Convert?</span>
+					<input type="checkbox" checked name="webp" value="yes" style="cursor: pointer;"> <span style="color:#fff; margin-bottom:10px; margin-top:5px; font-size:12px; cursor: pointer;">Webp Convert?</span>
 				</label>
 			</div>
 		<?php endif; ?>
 
 		<?php endif; ?>
 
-			<input type="submit" style="width:100%; height:40px; border:none;color:#fff;border-radius:5px; border:none; background:#CF3805; margin-top:10px;" value="<?php i18n('UPLOAD'); ?>" name="fileUploader">
+			<input type="submit" style="width:100%; height:40px; border:none; color:#fff;border-radius:5px; border:none; background:#CF3805; margin-top:10px; cursor: pointer;" value="<?php i18n('UPLOAD'); ?>" name="fileUploader">
 		</form>
 	</div>`;
 	}
@@ -175,6 +196,10 @@ function handleUploadError($message, $isError = true) {
 
 $ds   = DIRECTORY_SEPARATOR;
 $path = (isset($_GET['path'])) ? $_GET['path'] : "";
+
+// SECURITY FIX: Sanitize path to prevent directory traversal
+$path = str_replace(['..', '\\', "\0"], '', $path);
+$path = trim($path, '/');
 
 $storeFolder = '../data/uploads/' . $path;
 
@@ -190,6 +215,11 @@ if (isset($_POST['fileUploader'])) {
 
 		$ds   = DIRECTORY_SEPARATOR;
 		$path = (isset($_GET['path'])) ? $_GET['path'] : "";
+		
+		// SECURITY FIX: Sanitize path to prevent directory traversal
+		$path = str_replace(['..', '\\', "\0"], '', $path);
+		$path = trim($path, '/');
+		
 		$storeFolder = '../data/uploads/' . $path . '/';
 		$count = 0;
 
@@ -197,8 +227,16 @@ if (isset($_POST['fileUploader'])) {
 
 			$tempFile = $_FILES['filer']['tmp_name'][$count];
 			$basename = basename($_FILES['filer']['name'][$count]);
+			
+			// SECURITY FIX: Check if file was actually uploaded
+			if (!is_uploaded_file($tempFile)) {
+				$count++;
+				continue;
+			}
+			
 			$fileinfo = finfo_open(FILEINFO_MIME_TYPE);
 			$filetype = finfo_file($fileinfo, $tempFile);
+			finfo_close($fileinfo);
 
 			$allowedTypes = [
 				'audio/aac' => 'aac',
@@ -253,12 +291,21 @@ if (isset($_POST['fileUploader'])) {
 				'video/quicktime' => 'mov',
 			];
 
-			$extension = $allowedTypes[$filetype];
-
-			#check file support
-
-			if (!in_array($filetype, array_keys($allowedTypes))) {
+			// Check file support
+			if (!isset($allowedTypes[$filetype])) {
 				handleUploadError(i18n_r('uploaderExt/LANG_Unsupported_File'));
+			}
+			
+			$extension = $allowedTypes[$filetype];
+			
+			// SECURITY FIX: Validate that the file extension matches what we expect
+			$uploadedExtension = strtolower(pathinfo($basename, PATHINFO_EXTENSION));
+			if (!empty($uploadedExtension) && $uploadedExtension !== $extension) {
+				// Allow jpeg/jpg mismatch
+				if (!($extension === 'jpg' && $uploadedExtension === 'jpeg') && 
+				    !($extension === 'jpeg' && $uploadedExtension === 'jpg')) {
+					handleUploadError('File extension does not match file type');
+				}
 			}
 
 			# Check file size
@@ -266,11 +313,9 @@ if (isset($_POST['fileUploader'])) {
 				handleUploadError('File size too large. Maximum allowed: 10MB');
 			}
 
-			## $targetPath = dirname( __FILE__ ) . $ds. $storeFolder . $ds; 
 			$targetPath = $storeFolder;
-			$targetFile =  $targetPath . $_FILES['filer']['name'][$count];
-
-			##check space 
+			
+			// Check space and sanitize filename
 			$targetNameWithoutSpace = pathinfo($_FILES['filer']['name'][$count])['filename'];
 			$targetNameWithoutSpace  = strtolower($targetNameWithoutSpace);
 			$targetNameWithoutSpace  = str_replace(' ', '-', $targetNameWithoutSpace);
@@ -282,23 +327,27 @@ if (isset($_POST['fileUploader'])) {
 			$targetFile = $targetPath . $name . '.' . $extension;
 			$targetFileP = $targetPath . $name . '.webp';
 
-			#check file exist 
+			// SECURITY FIX: Use uniqid() instead of rand() for better collision handling
 			if (file_exists($targetFile)) {
 				$name = pathinfo($targetNameWithoutSpace, PATHINFO_FILENAME);
-				$targetFile = $targetPath . $name . '-' . rand(1, 4000) . '.' . $extension;
+				$targetFile = $targetPath . $name . '-' . uniqid() . '.' . $extension;
 			}
 
 			if (file_exists($targetFileP)) {
 				$name = pathinfo($targetNameWithoutSpace, PATHINFO_FILENAME);
-				$targetFileP = $targetPath . $name . '-' . rand(1, 4000) . '.webp';
+				$targetFileP = $targetPath . $name . '-' . uniqid() . '.webp';
 			}
 
-			#upload files
-			move_uploaded_file($tempFile, $targetFile);
+			# Upload files
+			if (!move_uploaded_file($tempFile, $targetFile)) {
+				handleUploadError('Failed to save uploaded file');
+			}
 
 			# Process image if compression or webp conversion is requested
 			if (isset($_POST['compress']) || isset($_POST['webp'])) {
-				$compressUser = $_POST['compressvalue'] ?? null;
+				$compressUser = isset($_POST['compressvalue']) && is_numeric($_POST['compressvalue']) 
+					? (int)$_POST['compressvalue'] 
+					: null;
 				$convertToWebp = isset($_POST['webp']);
 				
 				$options = [
@@ -316,7 +365,7 @@ if (isset($_POST['fileUploader'])) {
 
 	echo '
 	<div class="updated" style="display: block !important; grid-column:1/3">
-		<p><img src="' . $SITEURL . '/plugins/uploaderExt/img/success.svg" style="width:16px; vertical-align:middle;"> ' . i18n_r('FILE_SUCCESS_MSG') . '</p>
+		<p><img src="' . htmlspecialchars($SITEURL, ENT_QUOTES, 'UTF-8') . '/plugins/uploaderExt/img/success.svg" style="width:16px; vertical-align:middle;"> ' . htmlspecialchars(i18n_r('FILE_SUCCESS_MSG'), ENT_QUOTES, 'UTF-8') . '</p>
 	</div>';
 
 	echo '<script>document.querySelector(".bodycontent").prepend(document.querySelector(".updated"))</script>';

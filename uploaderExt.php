@@ -10,9 +10,9 @@ i18n_merge('uploaderExt') || i18n_merge('uploaderExt', 'en_US');
 register_plugin(
 	$thisfile, 		//Plugin id
 	'UploaderExt', 	//Plugin name
-	'3.2', 			//Plugin version
+	'3.3', 			//Plugin version
 	'Multicolor',	//Plugin author
-	'https://discord.gg/vkySHPxpg2', //author website
+	'https://getsimple-ce.ovh/donate', //author website
 	i18n_r('uploaderExt/LANG_Description'), //Plugin description
 	'plugins',		//page type - on which admin tab to display
 	'uploaderExtSettings' //main function (administration)

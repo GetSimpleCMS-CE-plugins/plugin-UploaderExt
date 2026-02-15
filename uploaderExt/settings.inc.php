@@ -5,7 +5,7 @@
 	<div class="compress">
 		<label style="background: #000;display: flex;justify-content: space-between; color:#fff;padding: 10px;box-sizing: border-box;">
 			<?php echo i18n_r('uploaderExt/LANG_Turn_On'); ?>
-			<input type="checkbox" name="resolution" value="true" <?php echo (@$jsonSettings[0]['resolutionOn'] == 'true' ? 'checked' : ''); ?>>
+			<input style="cursor: pointer;" type="checkbox" name="resolution" value="true" <?php echo (@$jsonSettings[0]['resolutionOn'] == 'true' ? 'checked' : ''); ?>>
 		</label>
 
 		<label style="background: #fafafa;border:solid 1px #ddd;display: flex;justify-content: space-between; color:#111;padding: 10px;box-sizing: border-box;margin-top:10px;">
@@ -18,13 +18,13 @@
 	<div class="webp">
 		<label style="background: #000;display: flex;justify-content: space-between; color:#fff;padding: 10px;box-sizing: border-box;">
 			<?php echo i18n_r('uploaderExt/LANG_WEBPON'); ?>
-			<input type="checkbox" name="webp" value="true" <?php echo (@$jsonSettings[0]['webp'] == 'true' ? 'checked' : ''); ?>>
+			<input style="cursor: pointer;" type="checkbox" name="webp" value="true" <?php echo (@$jsonSettings[0]['webp'] == 'true' ? 'checked' : ''); ?>>
 		</label>
 	</div>
 
 	<br>
 
-	<input value="<?php echo i18n_r('BTN_SAVESETTINGS'); ?>" type="submit" style="padding: 10px 15px; background: #4CAF50; border-radius:5px; border:none; color: #fff;" name="saveSettingsEXT">
+	<input value="<?php echo i18n_r('BTN_SAVESETTINGS'); ?>" type="submit" style="padding: 10px 15px; background: #4CAF50; border-radius:5px; border:none; color: #fff; cursor: pointer;" name="saveSettingsEXT">
 </form>
 
 <div id="paypal" style="margin-top:10px; background: #fafafa; border:solid 1px #ddd; padding: 10px;box-sizing: border-box; text-align: center;">
